@@ -35,8 +35,9 @@ RAM**. La imagen ocupa unos 23 GB.
 
 Puede ser la terminal de Docker Desktop, CMD, PowerShell, Terminal de macOS o la
 terminal de Linux. Los comandos de esta guía están escritos para funcionar igual
-en todas ellas: usan comillas dobles (`"..."`) y no dependen de `grep` ni de
-`sudo`, que no existen en CMD ni en PowerShell.
+en todas ellas: usan comillas dobles (`"..."`) y no usan herramientas de tu
+sistema como `grep` o `sudo` (que no existen en CMD ni en PowerShell), porque
+los filtros se ejecutan dentro del contenedor.
 
 ### 3. Ejecuta este comando
 
@@ -94,7 +95,7 @@ Busca la línea `Contrasena admin:`. Si ya no aparece, puedes consultarla así
 (vale igual en Windows, Linux y macOS):
 
 ```bash
-docker exec soc-assistant cat /certs/.soc.env
+docker exec soc-assistant grep ADMIN_PASSWORD /certs/.soc.env
 ```
 
 La contraseña es lo que va después de `ADMIN_PASSWORD=`.
@@ -294,20 +295,24 @@ los certificados. No se puede deshacer.
 ## No encuentro la contraseña de admin
 
 El usuario es `admin`. La contraseña se genera automáticamente la primera vez y
-se guarda en el volumen de certificados. Prueba en este orden:
+se guarda dentro del contenedor, en el volumen de certificados. **No hace falta
+borrar ni recrear nada**: solo leerla.
 
-**1. Consultarla directamente (la forma más rápida):**
+**1. Consultarla (la forma más rápida):**
 
 ```bash
-docker exec soc-assistant cat /certs/.soc.env
+docker exec soc-assistant grep ADMIN_PASSWORD /certs/.soc.env
 ```
 
-Funciona igual en Windows (CMD y PowerShell), Linux y macOS, porque el comando
-`cat` se ejecuta dentro del contenedor.
+Funciona igual en Windows (CMD y PowerShell), Linux y macOS, porque `grep` se
+ejecuta dentro del contenedor. Devuelve una sola línea:
 
-Muestra varias líneas; busca la que empieza por `ADMIN_PASSWORD=`. Lo que va
-después del `=` es la contraseña. Cópiala y pégala en vez de teclearla, porque
-mezcla mayúsculas, minúsculas, números y guiones.
+```text
+ADMIN_PASSWORD=la_contraseña_generada
+```
+
+La contraseña es lo que va después del `=`. Cópiala y pégala en vez de
+teclearla, porque mezcla mayúsculas, minúsculas, números y guiones.
 
 **2. Verla en los logs de arranque:**
 
@@ -315,52 +320,24 @@ mezcla mayúsculas, minúsculas, números y guiones.
 docker logs soc-assistant
 ```
 
-Busca la línea `Contrasena admin:`. Si hay mucho texto, puedes filtrar según tu
-sistema:
+Busca la línea `Contrasena admin:`. Puede que ya no aparezca si hay muchos logs;
+en ese caso usa el método 1.
 
-- **Linux y macOS:** `docker logs soc-assistant 2>&1 | grep -i "contrasena admin"`
-- **Windows PowerShell:** `docker logs soc-assistant 2>&1 | Select-String "Contrasena admin"`
-- **Windows CMD:** `docker logs soc-assistant 2>&1 | findstr /i "contrasena"`
+**Opcional: elegir tu propia contraseña**
 
-Solo aparece la primera vez que arranca. Si el contenedor ya se reinició
-varias veces, puede que ya no salga: usa el método 1.
-
-**3. Si no la encuentras o no te deja entrar, fija una tú:**
-
-Elige una contraseña y recrea el contenedor pasándola con `-e ADMIN_PASSWORD`:
+Si prefieres definirla tú en una instalación nueva, pásala al crear el
+contenedor con `-e ADMIN_PASSWORD`:
 
 ```bash
-docker rm -f soc-assistant
 docker run -d --name soc-assistant --restart unless-stopped -p 127.0.0.1:80:80 -p 127.0.0.1:443:443 -e ADMIN_PASSWORD="TuClaveSegura" -v soc_assistant_pgdata:/var/lib/postgresql/data -v soc_assistant_certs:/certs ghcr.io/artur0-dev/soc-assistant-allinone:latest
 ```
 
-Los volúmenes se conservan, así que no pierdes datos.
+Usa comillas dobles, que funcionan en CMD, PowerShell, Linux y macOS, y una
+contraseña solo con letras, números, `-` y `_`. Si usas `sudo` en Linux, ponlo
+delante de `docker`.
 
-Usa comillas dobles, que funcionan en CMD, PowerShell, Linux y macOS (las
-comillas simples no valen en CMD). Para evitar problemas, elige una contraseña
-solo con letras, números, `-` y `_`; los símbolos como `&`, `^`, `%`, `!`, `$` o
-`"` tienen significado especial en algunas terminales. Si usas `sudo` en Linux,
-pon `sudo` delante de `docker`.
-
-> **Importante:** si ya habías arrancado la aplicación antes, el usuario `admin`
-> ya existe en la base de datos con la contraseña anterior y cambiar la variable
-> puede no actualizarla. En ese caso, si no tienes datos que conservar, empieza
-> de cero (ver **Copias de seguridad y borrado**).
-
-**4. Si sigue sin entrar, empezar de cero** (borra todo):
-
-```bash
-docker rm -f soc-assistant
-docker volume rm soc_assistant_pgdata soc_assistant_certs
-```
-
-Después ejecuta de nuevo el comando de instalación y consulta la contraseña con
-el método 1.
-
-**Causa frecuente:** si borraste solo uno de los dos volúmenes (por ejemplo
-`soc_assistant_certs` pero no `soc_assistant_pgdata`), se genera una contraseña
-nueva que no coincide con la que quedó guardada en la base de datos. Borra
-siempre los dos a la vez.
+Si de verdad quieres empezar de cero, mira **Copias de seguridad y borrado**
+(elimina todos los datos).
 
 ## Problemas frecuentes
 
@@ -441,4 +418,3 @@ README.md            Esta guía
 
 Este repositorio solo contiene la forma de arrancar la imagen publicada en
 GHCR. La aplicación y los modelos están dentro de la imagen Docker.
-
