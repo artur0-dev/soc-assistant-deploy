@@ -33,8 +33,10 @@ RAM**. La imagen ocupa unos 23 GB.
 
 ### 2. Abre una terminal
 
-Puede ser la terminal de Docker Desktop, CMD, Terminal de macOS o la terminal
-de Linux. Los comandos son los mismos.
+Puede ser la terminal de Docker Desktop, CMD, PowerShell, Terminal de macOS o la
+terminal de Linux. Los comandos de esta guía están escritos para funcionar igual
+en todas ellas: usan comillas dobles (`"..."`) y no dependen de `grep` ni de
+`sudo`, que no existen en CMD ni en PowerShell.
 
 ### 3. Ejecuta este comando
 
@@ -88,11 +90,17 @@ los logs la primera vez:
 docker logs soc-assistant
 ```
 
-Busca la línea `Contrasena admin:`. Si ya no aparece, puedes consultarla así:
+Busca la línea `Contrasena admin:`. Si ya no aparece, puedes consultarla así
+(vale igual en Windows, Linux y macOS):
 
 ```bash
-docker exec soc-assistant sh -c "grep ADMIN_PASSWORD /certs/.soc.env"
+docker exec soc-assistant cat /certs/.soc.env
 ```
+
+La contraseña es lo que va después de `ADMIN_PASSWORD=`.
+
+Si no la encuentras o no te deja entrar, mira la sección
+[No encuentro la contraseña de admin](#no-encuentro-la-contraseña-de-admin).
 
 ## Acceso desde un segundo equipo (opcional)
 
@@ -175,7 +183,6 @@ La CA se copia en el PC del cliente y luego se instala en el segundo equipo.
   equipo y usa preferiblemente autenticación con clave SSH.
 - Si no quieres instalar SSH, Tailscale o WireGuard son alternativas similares:
   crean una red privada entre tus equipos y no exponen la app a toda la red.
-
 
 ## Instalar el certificado en los clientes
 
@@ -284,6 +291,77 @@ Después vuelve a ejecutar el comando de instalación.
 **Aviso:** eso elimina la base de datos, los casos, los informes, los usuarios y
 los certificados. No se puede deshacer.
 
+## No encuentro la contraseña de admin
+
+El usuario es `admin`. La contraseña se genera automáticamente la primera vez y
+se guarda en el volumen de certificados. Prueba en este orden:
+
+**1. Consultarla directamente (la forma más rápida):**
+
+```bash
+docker exec soc-assistant cat /certs/.soc.env
+```
+
+Funciona igual en Windows (CMD y PowerShell), Linux y macOS, porque el comando
+`cat` se ejecuta dentro del contenedor.
+
+Muestra varias líneas; busca la que empieza por `ADMIN_PASSWORD=`. Lo que va
+después del `=` es la contraseña. Cópiala y pégala en vez de teclearla, porque
+mezcla mayúsculas, minúsculas, números y guiones.
+
+**2. Verla en los logs de arranque:**
+
+```bash
+docker logs soc-assistant
+```
+
+Busca la línea `Contrasena admin:`. Si hay mucho texto, puedes filtrar según tu
+sistema:
+
+- **Linux y macOS:** `docker logs soc-assistant 2>&1 | grep -i "contrasena admin"`
+- **Windows PowerShell:** `docker logs soc-assistant 2>&1 | Select-String "Contrasena admin"`
+- **Windows CMD:** `docker logs soc-assistant 2>&1 | findstr /i "contrasena"`
+
+Solo aparece la primera vez que arranca. Si el contenedor ya se reinició
+varias veces, puede que ya no salga: usa el método 1.
+
+**3. Si no la encuentras o no te deja entrar, fija una tú:**
+
+Elige una contraseña y recrea el contenedor pasándola con `-e ADMIN_PASSWORD`:
+
+```bash
+docker rm -f soc-assistant
+docker run -d --name soc-assistant --restart unless-stopped -p 127.0.0.1:80:80 -p 127.0.0.1:443:443 -e ADMIN_PASSWORD="TuClaveSegura" -v soc_assistant_pgdata:/var/lib/postgresql/data -v soc_assistant_certs:/certs ghcr.io/artur0-dev/soc-assistant-allinone:latest
+```
+
+Los volúmenes se conservan, así que no pierdes datos.
+
+Usa comillas dobles, que funcionan en CMD, PowerShell, Linux y macOS (las
+comillas simples no valen en CMD). Para evitar problemas, elige una contraseña
+solo con letras, números, `-` y `_`; los símbolos como `&`, `^`, `%`, `!`, `$` o
+`"` tienen significado especial en algunas terminales. Si usas `sudo` en Linux,
+pon `sudo` delante de `docker`.
+
+> **Importante:** si ya habías arrancado la aplicación antes, el usuario `admin`
+> ya existe en la base de datos con la contraseña anterior y cambiar la variable
+> puede no actualizarla. En ese caso, si no tienes datos que conservar, empieza
+> de cero (ver **Copias de seguridad y borrado**).
+
+**4. Si sigue sin entrar, empezar de cero** (borra todo):
+
+```bash
+docker rm -f soc-assistant
+docker volume rm soc_assistant_pgdata soc_assistant_certs
+```
+
+Después ejecuta de nuevo el comando de instalación y consulta la contraseña con
+el método 1.
+
+**Causa frecuente:** si borraste solo uno de los dos volúmenes (por ejemplo
+`soc_assistant_certs` pero no `soc_assistant_pgdata`), se genera una contraseña
+nueva que no coincide con la que quedó guardada en la base de datos. Borra
+siempre los dos a la vez.
+
 ## Problemas frecuentes
 
 ### Docker no está arrancado
@@ -307,6 +385,11 @@ docker logs --tail 200 soc-assistant
 La primera vez puede tardar varios minutos mientras arrancan PostgreSQL, la IA
 y el resto de servicios.
 
+### No puedo entrar con el usuario admin
+
+Mira la sección
+[No encuentro la contraseña de admin](#no-encuentro-la-contraseña-de-admin).
+
 ### El navegador avisa del certificado
 
 Es normal si todavía no has instalado `ca.crt`. Instálalo como se explica más
@@ -326,6 +409,29 @@ Comprueba la conexión a Internet y vuelve a intentarlo:
 docker pull ghcr.io/artur0-dev/soc-assistant-allinone:latest
 ```
 
+Si falla con `unexpected EOF` al llegar al 100 % de una capa grande, es un corte
+de conexión en una descarga larga. Prueba lo siguiente:
+
+- Fija un DNS fiable y limita las descargas simultáneas con esta configuración:
+
+  ```json
+  {
+    "dns": ["1.1.1.1", "8.8.8.8"],
+    "max-concurrent-downloads": 1
+  }
+  ```
+
+  - **Windows y macOS (Docker Desktop):** ábrelo en **Settings → Docker Engine**,
+    añade esas líneas al JSON y pulsa **Apply & restart**.
+  - **Linux:** guárdalo en `/etc/docker/daemon.json` y reinicia Docker con
+    `sudo systemctl restart docker`.
+- Si estás en una máquina virtual, prueba a cambiar el modo de red (NAT o
+  Bridged) o a bajar el MTU.
+- Como alternativa, descarga la imagen en otro equipo, expórtala con
+  `docker save ghcr.io/artur0-dev/soc-assistant-allinone:latest -o soc.tar`,
+  copia el archivo y cárgalo con `docker load -i soc.tar`. Ten en cuenta que
+  el `.tar` ocupa unos 10 GB.
+
 ## Estructura del repositorio
 
 ```text
@@ -335,3 +441,4 @@ README.md            Esta guía
 
 Este repositorio solo contiene la forma de arrancar la imagen publicada en
 GHCR. La aplicación y los modelos están dentro de la imagen Docker.
+
